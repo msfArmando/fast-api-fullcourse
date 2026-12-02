@@ -1,9 +1,12 @@
 
 import factory.fuzzy
-from fast_zero.models import Todo, TodoState
+from fast_zero.models import Todo, TodoState, User
 import pytest
 from http import HTTPStatus
 from datetime import UTC, datetime
+from fastapi import HTTPException
+from sqlalchemy import select
+from _pytest.outcomes import Failed
 
 
 class TodoFactory(factory.Factory):
@@ -15,60 +18,83 @@ class TodoFactory(factory.Factory):
     state = factory.fuzzy.FuzzyChoice(TodoState)
     user_id = 1 
 
-def test_create_todo(client, token):
-    response = client.post(
-        '/todos/',
-        headers={'Authorization': f'Bearer {token}'},
-        json={
-            'title': 'Test todo',
-            'description': 'Test todo description',
-            'state': 'draft'
-        },
-    )
-    
-    response_todo = client.get(
-        '/todos/',
-        headers={'Authorization': f'Bearer {token}'},
-    )
-    
-    todo_list = response_todo.json()['todos'][0]
-
+def test_create_todo(client, token, mock_db_time):
+    with mock_db_time(model=Todo) as time:
+        response = client.post(
+            '/todos/',
+            headers={'Authorization': f'Bearer {token}'},
+            json={
+                'title': 'Test todo',
+                'description': 'Test todo description',
+                'state': 'draft',
+            },
+        )
+        
     assert response.json() == {
         'id': 1,
         'title': 'Test todo',
         'description': 'Test todo description',
         'state': 'draft',
-        'created_at': todo_list['created_at'],
-        'updated_at': todo_list['updated_at']
+        'created_at': time.isoformat(),
+        'updated_at': time.isoformat()
     }
     
 @pytest.mark.asyncio
-async def test_get_todo(sessiontest, client, user, token):
-    today = datetime.now()
-    
-    sessiontest.add_all(TodoFactory.create_batch(
-        1,
-        title='Test get todo',
-        description='Test description todo',
-        state=TodoState.done,
-        user_id=user.id
-    ))
-    
+async def test_list_todos_should_return_all_expected_fields__exercicio(
+    sessiontest, client, user, token, mock_db_time
+):
+    with mock_db_time(model=Todo) as time:
+        todo = TodoFactory.create(user_id=user.id)
+        sessiontest.add(todo)
+        await sessiontest.commit()
+
+    await sessiontest.refresh(todo)
     response = client.get(
         '/todos/',
-        headers={'Authorization': f'Bearer {token}'}
+        headers={'Authorization': f'Bearer {token}'},
+    )
+
+    assert response.json()['todos'] == [{
+        'created_at': time.isoformat(),
+        'updated_at': time.isoformat(),
+        'description': todo.description,
+        'id': todo.id,
+        'state': todo.state,
+        'title': todo.title,
+    }]
+    
+@pytest.mark.asyncio
+async def test_create_todo_error(sessiontest, user: User):
+    todo = Todo(
+        title='Test Todo',
+        description='Test Desc',
+        state='test',
+        user_id=user.id
     )
     
-    todos_list = response.json()['todos'][0]
+    sessiontest.add(todo)
+    await sessiontest.commit()
     
-    assert todos_list == {
-        'id': 1,
-        'title': 'Test get todo',
-        'description': 'Test description todo',
-        'state': 'done',
-        'created_at': todos_list['created_at'],
-        'updated_at': todos_list['updated_at'],
-    }
+    with pytest.raises(LookupError):
+        await sessiontest.scalar(select(Todo))
+
+def test_list_todos_filter_min_length_exercicio_06(client, token):
+    tiny_string = 'a'
+    response = client.get(
+        f'/todos/?title={tiny_string}',
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    
+def test_list_todos_filter_max_length_exercicio_06(client, token):
+    large_string = 'a' * 25
+    response = client.get(
+        f'/todos/?title={large_string}',
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
 @pytest.mark.asyncio
 async def test_list_todos_should_return_5_todos(

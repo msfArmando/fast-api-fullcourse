@@ -3,14 +3,15 @@ from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from fast_zero.database import get_session
-from fast_zero.models import User, Todo
+from fast_zero.models import User, Todo, TodoState
 from fast_zero.security import get_current_user
 from fast_zero.schema import (
     FilterTodo,
     TodoUpdate,
     TodoList,
     TodoPublic,
-    TodoSchema
+    TodoSchema,
+    ReadRoot
 )
 from http import HTTPStatus
 
@@ -24,7 +25,7 @@ async def create_todo(
     todo: TodoSchema,
     user: CurrentUser,
     session: Session
-):
+):  
     db_todo = Todo(
         title=todo.title,
         description=todo.description,
@@ -53,6 +54,7 @@ async def list_todos(
         query = query.filter(
             Todo.description.contains(todo_filter.description)
         )
+        
 
     if todo_filter.state:
         query = query.filter(Todo.state.contains(todo_filter.state))
@@ -87,5 +89,18 @@ async def patch_todo(
 
     return db_todo
 
-# TODO - Entender o uso do @router.patch
-# parei em: Para podermos alterar somente os valores que recebemos no modelo
+@router.delete('/{todo_id}', response_model=ReadRoot)
+async def delete_todo(todo_id: int, session: Session, user: CurrentUser):
+    todo = await session.scalar(
+        select(Todo).where(Todo.user_id == user.id, Todo.id == todo_id)
+    )
+    
+    if not todo:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_FOUND, detail='Task not found.'
+        )
+    
+    await session.delete(todo)
+    await session.commit()
+    
+    return {'message': 'Task has been deleted successfully.'}

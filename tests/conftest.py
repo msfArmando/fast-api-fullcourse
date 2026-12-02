@@ -28,9 +28,9 @@ class UserFactory(factory.Factory):
 def _mock_db_time(*, model, time=datetime(2026, 1, 1)):
 
     def fake_time_hook(mapper, connection, target):
-        if hasattr(target, 'created_at'):
-            target.created_at = time
-            target.update_at = time
+        for field in ('created_at', 'updated_at', 'update_at'):
+            if hasattr(target, field):
+                setattr(target, field, time)
 
     # Adiciona um evento, no modelo,
     # antes de inserir, para definir o valor fake do time

@@ -48,6 +48,9 @@ class TodoSchema(BaseModel):
 
 class TodoPublic(TodoSchema):
     id: int
+    created_at: datetime
+    updated_at: datetime
+    
 
 class TodoList(BaseModel):
     todos: list[TodoPublic]
