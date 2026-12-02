@@ -2,6 +2,8 @@
 import factory.fuzzy
 from fast_zero.models import Todo, TodoState
 import pytest
+from http import HTTPStatus
+from datetime import UTC, datetime
 
 
 class TodoFactory(factory.Factory):
@@ -23,12 +25,49 @@ def test_create_todo(client, token):
             'state': 'draft'
         },
     )
+    
+    response_todo = client.get(
+        '/todos/',
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    
+    todo_list = response_todo.json()['todos'][0]
 
     assert response.json() == {
         'id': 1,
         'title': 'Test todo',
         'description': 'Test todo description',
         'state': 'draft',
+        'created_at': todo_list['created_at'],
+        'updated_at': todo_list['updated_at']
+    }
+    
+@pytest.mark.asyncio
+async def test_get_todo(sessiontest, client, user, token):
+    today = datetime.now()
+    
+    sessiontest.add_all(TodoFactory.create_batch(
+        1,
+        title='Test get todo',
+        description='Test description todo',
+        state=TodoState.done,
+        user_id=user.id
+    ))
+    
+    response = client.get(
+        '/todos/',
+        headers={'Authorization': f'Bearer {token}'}
+    )
+    
+    todos_list = response.json()['todos'][0]
+    
+    assert todos_list == {
+        'id': 1,
+        'title': 'Test get todo',
+        'description': 'Test description todo',
+        'state': 'done',
+        'created_at': todos_list['created_at'],
+        'updated_at': todos_list['updated_at'],
     }
 
 @pytest.mark.asyncio
@@ -163,3 +202,51 @@ async def test_list_todos_filter_combined_should_return_5_todos(
     )
 
     assert len(response.json()['todos']) == expected_todos
+    
+def test_patch_todo_error(client, token):
+    response = client.patch(
+        '/todos/10',
+        json={},
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.json() == {'detail': 'Task not found.'}
+    
+@pytest.mark.asyncio
+async def test_patch_todo(sessiontest, client, user, token):
+    todo = TodoFactory(user_id=user.id)
+    
+    sessiontest.add(todo)
+    await sessiontest.commit()
+    
+    response = client.patch(
+        f'/todos/{todo.id}',
+        json={'title': 'teste!'},
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()['title'] == 'teste!'
+    
+@pytest.mark.asyncio
+async def test_delete_todo(sessiontest, client, user, token):
+    todo = TodoFactory(user_id=user.id)
+    
+    sessiontest.add(todo)
+    await sessiontest.commit()
+    
+    response = client.delete(
+        f'/todos/{todo.id}', headers={'Authorization': f'Bearer {token}'}
+    )
+    
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {
+        'message': 'Task has been deleted successfully.'
+    }
+    
+def test_delete_todo_error(client, token):
+    response = client.delete(
+        f'/todos/{10}', headers={'Authorization': f'Bearer {token}'}
+    )
+    
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.json() == {'detail': 'Task not found.'}
